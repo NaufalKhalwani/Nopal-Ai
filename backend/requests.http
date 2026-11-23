@@ -1,0 +1,66 @@
+### ============================================================================
+### Nopal-AI NestJS Backend - REST Client Test Suite (Tugas Bab 9 NestJS & MVC)
+### Base URL: http://localhost:3000
+### ============================================================================
+
+@baseUrl = http://localhost:3000
+
+### 1. GET All Conversations (200 OK)
+GET {{baseUrl}}/conversations
+Accept: application/json
+
+### 2. GET Single Conversation by ID (200 OK)
+GET {{baseUrl}}/conversations/conv-1
+Accept: application/json
+
+### 3. POST Create New Conversation with Initial Prompt (201 Created)
+POST {{baseUrl}}/conversations
+Content-Type: application/json
+
+{
+  "title": "Rangkuman Konsep Basis Data Relasional",
+  "mode": "Akademik",
+  "isPinned": true,
+  "prompt": "Jelaskan perbedaan normalisasi 1NF, 2NF, dan 3NF beserta contohnya."
+}
+
+### 4. PATCH Update Conversation Title, Pin Status & Add Follow-up Message (200 OK)
+PATCH {{baseUrl}}/conversations/conv-2
+Content-Type: application/json
+
+{
+  "title": "Standar Dokumentasi & README Proyek Fullstack",
+  "isPinned": true,
+  "prompt": "Bagaimana cara menyusun dokumentasi endpoint REST API yang mudah dibaca?"
+}
+
+### 5. DELETE Remove Conversation by ID (200 OK)
+DELETE {{baseUrl}}/conversations/conv-2
+Accept: application/json
+
+### ============================================================================
+### SKENARIO VALIDASI (ValidationPipe) & EXCEPTION HANDLING
+### ============================================================================
+
+### 6. POST Validation Error - Title kurang dari 3 karakter & Mode tidak valid (400 Bad Request)
+POST {{baseUrl}}/conversations
+Content-Type: application/json
+
+{
+  "title": "Hi",
+  "mode": "ModeAsal",
+  "isPinned": "bukan-boolean"
+}
+
+### 7. POST ConflictException - Judul percakapan duplikat (409 Conflict)
+POST {{baseUrl}}/conversations
+Content-Type: application/json
+
+{
+  "title": "Arsitektur REST API dengan NestJS MVC",
+  "mode": "Coding"
+}
+
+### 8. GET NotFoundException - ID percakapan tidak ditemukan (404 Not Found)
+GET {{baseUrl}}/conversations/conv-tidak-ada
+Accept: application/json

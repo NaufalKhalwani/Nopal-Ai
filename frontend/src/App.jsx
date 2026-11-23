@@ -1,63 +1,52 @@
-
 import { useEffect, useRef, useState } from "react";
 import ChatHeader from "./components/ChatHeader";
 import ChatHistory from "./components/ChatHistory";
 import WelcomeMessage from "./components/WelcomeMessage";
 import ChatMessage from "./components/ChatMessage";
 import ChatInput from "./components/ChatInput";
+import LandingPage from "./components/LandingPage";
 
-const createId = () => crypto.randomUUID();
+const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:3000"}/conversations`;
 
-const createConversation = () => ({
-  id: createId(),
-  title: "Percakapan baru",
-  messages: [],
-  createdAt: new Date().toISOString(),
-});
+async function requestJson(url, options) {
+  const response = await fetch(url, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
 
-function getDemoAnswer(question) {
-  const text = question.toLowerCase();
+  const data = await response.json().catch(() => null);
 
-  if (text.includes("roblox") || text.includes("luau")) {
-    return "Untuk membuat game Roblox, kamu bisa menggunakan Roblox Studio dan bahasa scripting Luau.\n\nMulailah dari langkah berikut:\n\n1. Tentukan konsep game dan gameplay utamanya.\n2. Buat map menggunakan Parts dan Terrain.\n3. Tambahkan script Luau untuk mengatur mekanik game.\n4. Uji permainan menggunakan Play Test.\n5. Perbaiki bug sebelum memublikasikan game.\n\nKamu juga bisa mulai dari proyek sederhana seperti Obby, simulator, atau tycoon.";
+  if (!response.ok) {
+    const message = Array.isArray(data?.message)
+      ? data.message.join(", ")
+      : data?.message || `HTTP Error ${response.status}`;
+    throw new Error(message);
   }
 
-  if (text.includes("unity") || text.includes("c#")) {
-    return "Unity cocok untuk membuat game 2D maupun 3D menggunakan C#.\n\nLangkah awal yang disarankan:\n\n1. Instal Unity Hub dan Unity Editor.\n2. Buat proyek 2D atau 3D.\n3. Pelajari Scene, GameObject, Component, dan Prefab.\n4. Buat script C# untuk mengatur pergerakan karakter.\n5. Uji gameplay dan bangun versi game yang bisa dimainkan.\n\nMulailah dengan prototipe kecil sebelum membuat sistem yang kompleks.";
-  }
-
-  if (text.includes("godot") || text.includes("gdscript")) {
-    return "Godot adalah game engine yang cocok untuk pemula maupun pengembang berpengalaman.\n\nKamu bisa mulai dengan mempelajari Scene, Node, GDScript, sistem input, collision, dan signal. Cobalah membuat game platformer 2D sederhana untuk memahami dasar-dasarnya.";
-  }
-
-  if (text.includes("ide game") || text.includes("ide untuk game")) {
-    return "Berikut tiga ide game yang bisa kamu kembangkan:\n\n1. Dungeon Escape — pemain mencari jalan keluar sambil menghindari jebakan.\n2. Island Builder — pemain mengumpulkan sumber daya dan membangun pulau.\n3. Delivery Rush — pemain menyelesaikan misi pengantaran dengan batas waktu.\n\nUntuk memilih ide, pertimbangkan tingkat kesulitan, target pemain, mekanik utama, dan waktu pengerjaan. Mulailah dengan MVP yang memiliki satu gameplay inti.";
-  }
-
-  if (text.includes("game") || text.includes("gameplay")) {
-    return `Mari kita rancang game kamu!\n\nPertanyaan: "${question}"\n\nUntuk mengembangkan ide tersebut, tentukan:\n\n1. Genre dan target pemain.\n2. Core gameplay atau aktivitas utama pemain.\n3. Mekanik, kontrol, dan sistem progres.\n4. Game engine serta teknologi yang digunakan.\n5. MVP yang bisa diuji sebelum menambah fitur.\n\nNopal-AI saat ini masih menggunakan jawaban demonstrasi. Setelah backend AI terhubung, kamu bisa memperoleh saran yang lebih spesifik berdasarkan kebutuhan proyekmu.`;
-  }
-
-  return `Mari kita bahas kebutuhan pengembangan game kamu!\n\nPertanyaan: "${question}"\n\nNopal-AI dirancang untuk membantu proses pengembangan game, mulai dari brainstorming ide, desain gameplay, pemilihan game engine, scripting, hingga debugging.\n\nJawaban saat ini masih berupa simulasi. Hubungkan backend AI agar pertanyaanmu bisa diproses oleh model AI sungguhan.`;
+  return data;
 }
 
 export default function App() {
   const [theme, setTheme] = useState(
     () => localStorage.getItem("nopal-ai-theme") || "dark"
   );
+  const [view, setView] = useState("landing");
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState(null);
+  const [selectedMode, setSelectedMode] = useState("General");
   const [isLoading, setIsLoading] = useState(false);
+  const [errorBanner, setErrorBanner] = useState("");
+  const [isBackendConnected, setIsBackendConnected] = useState(true);
 
   const bottomRef = useRef(null);
-  const requestIdRef = useRef(null);
 
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeConversationId
   );
 
-  const messages = activeConversation?.messages ?? [];
+  const messages = activeConversation?.messages;
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -73,142 +62,331 @@ export default function App() {
   }, [messages, isLoading]);
 
   useEffect(() => {
-    return () => {
-      if (requestIdRef.current !== null) {
-        window.clearTimeout(requestIdRef.current);
+    let cancelled = false;
+
+    async function fetchInitialConversations() {
+      try {
+        setErrorBanner("");
+        const data = await requestJson(API_URL);
+        if (cancelled) return;
+        setConversations(data);
+        setIsBackendConnected(true);
+        if (data.length > 0) {
+          setActiveConversationId((current) => current ?? data[0].id);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        setIsBackendConnected(false);
+        setErrorBanner(
+          `Gagal memuat data dari backend NestJS (${API_URL}): ${error.message}`
+        );
       }
+    }
+
+    fetchInitialConversations();
+    return () => {
+      cancelled = true;
     };
   }, []);
 
-  function handleNewChat() {
-    if (requestIdRef.current !== null) {
-      window.clearTimeout(requestIdRef.current);
-      requestIdRef.current = null;
+  function syncConversationInList(updated) {
+    setIsBackendConnected(true);
+    setConversations((previous) => {
+      const exists = previous.some((item) => item.id === updated.id);
+      const next = exists
+        ? previous.map((item) => (item.id === updated.id ? updated : item))
+        : [updated, ...previous];
+
+      return [...next].sort((a, b) => {
+        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+        return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+      });
+    });
+  }
+
+  async function handleNewChat(customTitle, customMode) {
+    if (isLoading) return;
+    setErrorBanner("");
+    setIsLoading(true);
+
+    const suffix = Date.now().toString().slice(-4);
+    const title = (customTitle || `Percakapan Baru #${suffix}`).trim();
+    const mode = customMode || selectedMode || "General";
+
+    try {
+      const created = await requestJson(API_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          mode,
+          isPinned: false,
+        }),
+      });
+
+      syncConversationInList(created);
+      setActiveConversationId(created.id);
+      setMobileSidebarOpen(false);
+    } catch (error) {
+      setErrorBanner(error.message);
+    } finally {
+      setIsLoading(false);
     }
-
-    setIsLoading(false);
-
-    const conversation = createConversation();
-
-    setConversations((previous) => [conversation, ...previous]);
-    setActiveConversationId(conversation.id);
   }
 
   function handleSelectConversation(id) {
-    if (requestIdRef.current !== null) {
-      window.clearTimeout(requestIdRef.current);
-      requestIdRef.current = null;
-    }
-
-    setIsLoading(false);
+    setErrorBanner("");
     setActiveConversationId(id);
+    setMobileSidebarOpen(false);
   }
 
-  function handleSend(question) {
-    const content = question.trim();
+  async function handleUpdateConversation(id, payload) {
+    setErrorBanner("");
+    try {
+      const updated = await requestJson(`${API_URL}/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      syncConversationInList(updated);
+      return updated;
+    } catch (error) {
+      setErrorBanner(error.message);
+      return null;
+    }
+  }
 
+  async function handleDeleteConversation(id) {
+    setErrorBanner("");
+    try {
+      await requestJson(`${API_URL}/${id}`, {
+        method: "DELETE",
+      });
+
+      setConversations((previous) => {
+        const remaining = previous.filter((item) => item.id !== id);
+        if (activeConversationId === id) {
+          setActiveConversationId(remaining[0]?.id ?? null);
+        }
+        return remaining;
+      });
+    } catch (error) {
+      setErrorBanner(error.message);
+    }
+  }
+
+  async function handleSend(question, modeOverride) {
+    const content = question.trim();
     if (!content || isLoading) return;
 
-    let conversation = activeConversation;
-
-    if (!conversation) {
-      conversation = createConversation();
-      setConversations((previous) => [conversation, ...previous]);
-      setActiveConversationId(conversation.id);
-    }
-
-    const conversationId = conversation.id;
-
-    const userMessage = {
-      id: createId(),
-      role: "user",
-      content,
-      createdAt: new Date().toISOString(),
-    };
-
-    const title =
-      conversation.messages.length === 0
-        ? content.length > 38
-          ? `${content.slice(0, 38)}…`
-          : content
-        : conversation.title;
-
-    setConversations((previous) =>
-      previous.map((item) =>
-        item.id === conversationId
-          ? {
-              ...item,
-              title,
-              messages: [...item.messages, userMessage],
-            }
-          : item
-      )
-    );
-
+    setErrorBanner("");
     setIsLoading(true);
 
-    requestIdRef.current = window.setTimeout(() => {
-      const assistantMessage = {
-        id: createId(),
-        role: "assistant",
-        content: getDemoAnswer(content),
-        createdAt: new Date().toISOString(),
-      };
-
-      setConversations((previous) =>
-        previous.map((item) =>
-          item.id === conversationId
-            ? {
-                ...item,
-                messages: [...item.messages, assistantMessage],
-              }
-            : item
-        )
-      );
-
-      requestIdRef.current = null;
+    try {
+      if (!activeConversation) {
+        const rawTitle =
+          content.length > 38 ? `${content.slice(0, 38)}…` : content;
+        const created = await requestJson(API_URL, {
+          method: "POST",
+          body: JSON.stringify({
+            title: rawTitle,
+            mode: modeOverride || selectedMode,
+            isPinned: false,
+            prompt: content,
+          }),
+        });
+        syncConversationInList(created);
+        setActiveConversationId(created.id);
+      } else {
+        const payload = { prompt: content };
+        if (modeOverride) {
+          payload.mode = modeOverride;
+        }
+        const updated = await requestJson(
+          `${API_URL}/${activeConversation.id}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+          }
+        );
+        syncConversationInList(updated);
+      }
+    } catch (error) {
+      setErrorBanner(error.message);
+    } finally {
       setIsLoading(false);
-    }, 700);
+    }
+  }
+
+  async function handleStartFromLandingMode(mode) {
+    setSelectedMode(mode);
+    setView("workspace");
+    await handleNewChat(`Diskusi ${mode} #${Date.now().toString().slice(-3)}`, mode);
+  }
+
+  async function handleStartFromLandingPrompt(prompt, mode) {
+    setSelectedMode(mode);
+    setView("workspace");
+    setErrorBanner("");
+    setIsLoading(true);
+    try {
+      const suffix = Date.now().toString().slice(-3);
+      const baseTitle = prompt.length > 34 ? `${prompt.slice(0, 34)}…` : prompt;
+      const created = await requestJson(API_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          title: `${baseTitle} (${suffix})`,
+          mode,
+          isPinned: false,
+          prompt,
+        }),
+      });
+      syncConversationInList(created);
+      setActiveConversationId(created.id);
+    } catch (error) {
+      setErrorBanner(error.message);
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  if (view === "landing") {
+    return (
+      <LandingPage
+        theme={theme}
+        onThemeChange={setTheme}
+        conversationCount={conversations.length}
+        onEnterWorkspace={() => setView("workspace")}
+        onStartWithMode={handleStartFromLandingMode}
+        onStartWithPrompt={handleStartFromLandingPrompt}
+      />
+    );
   }
 
   return (
-    <div className="app-shell flex h-dvh min-h-[560px] flex-col overflow-hidden bg-[var(--page-bg)] text-[var(--text-primary)] transition-colors duration-200">
-      <ChatHeader theme={theme} onThemeChange={setTheme} />
+    <div className="app-shell flex h-dvh min-h-[560px] flex-col overflow-hidden bg-[var(--page-bg)] text-[var(--text-primary)]">
+      <ChatHeader
+        theme={theme}
+        onThemeChange={setTheme}
+        onBackToLanding={() => setView("landing")}
+        onToggleMobileSidebar={() => setMobileSidebarOpen((prev) => !prev)}
+        conversationCount={conversations.length}
+        isBackendConnected={isBackendConnected}
+      />
 
-      <div className="flex min-h-0 flex-1">
+      {errorBanner && (
+        <div className="flex items-center justify-between border-b border-[var(--border-color)] bg-[var(--surface-bg)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] sm:px-6">
+          <span>Peringatan: {errorBanner}</span>
+          <button
+            type="button"
+            onClick={() => setErrorBanner("")}
+            className="ml-4 rounded px-2 py-0.5 font-bold hover:bg-[var(--hover-bg)]"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      <div className="relative flex min-h-0 flex-1">
         <div className="hidden min-h-0 shrink-0 md:flex">
           <ChatHistory
             conversations={conversations}
             activeConversationId={activeConversationId}
+            selectedMode={selectedMode}
+            onModeChange={setSelectedMode}
             onNewChat={handleNewChat}
             onSelectConversation={handleSelectConversation}
+            onUpdateConversation={handleUpdateConversation}
+            onDeleteConversation={handleDeleteConversation}
           />
         </div>
 
+        {mobileSidebarOpen && (
+          <div className="fixed inset-0 z-40 flex md:hidden">
+            <div
+              className="fixed inset-0 bg-black/50"
+              onClick={() => setMobileSidebarOpen(false)}
+            />
+            <div className="relative z-50 flex h-full">
+              <ChatHistory
+                conversations={conversations}
+                activeConversationId={activeConversationId}
+                selectedMode={selectedMode}
+                onModeChange={setSelectedMode}
+                onNewChat={handleNewChat}
+                onSelectConversation={handleSelectConversation}
+                onUpdateConversation={handleUpdateConversation}
+                onDeleteConversation={handleDeleteConversation}
+              />
+            </div>
+          </div>
+        )}
+
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {messages.length === 0 ? (
+          {activeConversation && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-color)] bg-[var(--surface-bg)] px-4 py-2 text-xs sm:px-8">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate font-semibold text-[var(--text-primary)]">
+                  {activeConversation.title}
+                </span>
+                <span className="rounded border border-[var(--border-color)] bg-[var(--card-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  {activeConversation.mode}
+                </span>
+                {activeConversation.isPinned && (
+                  <span className="rounded border border-[var(--border-color)] bg-[var(--card-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                    ★ Disematkan
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="Ubah mode asisten percakapan aktif"
+                  value={activeConversation.mode || "General"}
+                  onChange={(e) =>
+                    handleUpdateConversation(activeConversation.id, {
+                      mode: e.target.value,
+                    })
+                  }
+                  className="rounded-md border border-[var(--border-color)] bg-[var(--card-bg)] px-2 py-1 text-xs text-[var(--text-primary)]"
+                >
+                  <option value="General">General</option>
+                  <option value="Coding">Coding</option>
+                  <option value="Akademik">Akademik</option>
+                  <option value="Penulisan">Penulisan</option>
+                  <option value="Brainstorming">Brainstorming</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateConversation(activeConversation.id, {
+                      isPinned: !activeConversation.isPinned,
+                    })
+                  }
+                  className="rounded-md border border-[var(--border-color)] bg-[var(--card-bg)] px-2.5 py-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  {activeConversation.isPinned ? "Lepas Pin" : "★ Pin"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!messages || messages.length === 0 ? (
             <WelcomeMessage onSelect={handleSend} />
           ) : (
-            <div className="chat-scroll min-h-0 flex-1 overflow-y-auto px-4 py-8 sm:px-8">
-              <div className="mx-auto max-w-4xl space-y-7">
+            <div className="chat-scroll min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+              <div className="mx-auto max-w-[840px] space-y-5">
                 {messages.map((message) => (
                   <ChatMessage key={message.id} message={message} />
                 ))}
 
                 {isLoading && (
                   <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-xl text-white">
-                      ✦
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-xs font-bold text-white">
+                      AI
                     </div>
 
-                    <div className="flex items-center gap-1 rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg)] px-5 py-4">
-                      {[0, 1, 2].map((dot) => (
-                        <span
-                          key={dot}
-                          className="h-2 w-2 animate-bounce rounded-full bg-blue-500"
-                          style={{ animationDelay: `${dot * 150}ms` }}
-                        />
-                      ))}
+                    <div className="rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] px-4 py-2.5 text-xs text-[var(--text-secondary)]">
+                      Memproses respons...
                     </div>
                   </div>
                 )}
@@ -218,7 +396,11 @@ export default function App() {
             </div>
           )}
 
-          <ChatInput onSend={handleSend} disabled={isLoading} />
+          <ChatInput
+            onSend={handleSend}
+            disabled={isLoading}
+            activeMode={activeConversation?.mode || selectedMode}
+          />
         </main>
       </div>
     </div>

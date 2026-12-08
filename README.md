@@ -1,27 +1,38 @@
-# Nopal-AI — Multi-Mode AI Workspace (React + NestJS MVC)
+# Nopal-AI — Multi-Mode AI Workspace (React + NestJS + PostgreSQL + Prisma ORM)
 
-Nopal-AI adalah aplikasi asisten AI multi-mode yang membantu pengguna dalam empat fokus utama: **Coding**, **Akademik**, **Penulisan**, dan **Brainstorming**. Pada Tugas Bab 9 ini, Nopal-AI dilengkapi backend **NestJS** berarsitektur **MVC (Controller, Service, Entity, DTO)** yang terhubung penuh ke antarmuka **React + Vite**.
+Nopal-AI adalah aplikasi asisten AI multi-mode yang membantu pengguna dalam empat fokus utama: **Coding**, **Akademik**, **Penulisan**, dan **Brainstorming**. Dimulai dari backend **NestJS MVC** in-memory (Tugas Bab 9), pada **Tugas Bab 10** backend Nopal-AI kini terhubung secara permanen ke basis data **PostgreSQL** menggunakan **Prisma ORM** tanpa mengubah kode `ConversationsController`.
 
 ## Arsitektur & Struktur Proyek
 
 ```text
 nopalai/
 ├── backend/                                      # NestJS Backend (Port 3000)
+│   ├── prisma/
+│   │   ├── migrations/
+│   │   │   └── 20261208012623_init/
+│   │   │       └── migration.sql                 # Migrasi tabel Conversation & Message
+│   │   ├── schema.prisma                         # Model Prisma & enum PostgreSQL
+│   │   └── seed.ts                               # Data awal idempoten (upsert)
 │   ├── src/
+│   │   ├── prisma/
+│   │   │   ├── prisma.module.ts                  # Modul global Prisma
+│   │   │   └── prisma.service.ts                 # PrismaService (extends PrismaClient)
 │   │   ├── conversations/
 │   │   │   ├── dto/
 │   │   │   │   ├── create-conversation.dto.ts    # Validasi input POST
 │   │   │   │   └── update-conversation.dto.ts    # Validasi input PATCH
 │   │   │   ├── entities/
-│   │   │   │   └── conversation.entity.ts        # Struktur data Conversation (8 field)
-│   │   │   ├── conversations.controller.ts       # Endpoint REST (GET, POST, PATCH, DELETE)
-│   │   │   ├── conversations.service.ts          # Logika CRUD in-memory & exception handling
+│   │   │   │   └── conversation.entity.ts        # Tipe data Conversation & AssistantMode
+│   │   │   ├── conversations.controller.ts       # Endpoint CRUD utama (tidak diubah dari Bab 9)
+│   │   │   ├── conversations-analytics.controller.ts # Endpoint query lanjutan (/stats & /search)
+│   │   │   ├── conversations.service.ts          # Logika CRUD + query Prisma Client
 │   │   │   └── conversations.module.ts           # Modul resource conversations
-│   │   ├── app.module.ts
-│   │   └── main.ts                               # Global ValidationPipe & CORS
-│   └── requests.http                             # Skenario uji REST Client
+│   │   ├── app.module.ts                         # Import PrismaModule & ConversationsModule
+│   │   └── main.ts                               # Load .env, Global ValidationPipe & CORS
+│   ├── .env.example                              # Template konfigurasi DATABASE_URL
+│   └── requests.http                             # Skenario uji REST Client (CRUD + Query Lanjutan)
 ├── docs/
-│   └── screenshots/                              # Screenshot dokumentasi Tahap 1–8
+│   └── screenshots/                              # Screenshot dokumentasi Tahap 1–8 (Bab 9)
 ├── frontend/                                     # React 19 + Vite + Tailwind CSS (Port 5173)
 │   └── src/
 │       ├── components/
@@ -31,8 +42,73 @@ nopalai/
 │       │   ├── ChatMessage.jsx
 │       │   └── WelcomeMessage.jsx                # Starter prompt 4 mode asisten
 │       └── App.jsx                               # Integrasi fetch API ke backend NestJS
-└── package.json                                  # Runner script root (npm run dev)
+├── docker-compose.yml                            # Container PostgreSQL 16 (127.0.0.1:5434)
+└── .gitignore                                    # Mengabaikan .env dan build artifacts
 ```
+
+## Pemenuhan Spesifikasi Tugas Bab 10 (REST API + PostgreSQL + Prisma ORM)
+
+1. **Basis Data PostgreSQL (Docker Compose)**:
+   - Menjalankan PostgreSQL `postgres:16-alpine` di container `nopalai-postgres` melalui [`docker-compose.yml`](./docker-compose.yml) dengan port terikat ke loopback `127.0.0.1:5434:5432` dan named volume `nopalai_pgdata`.
+   - Kredensial (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL`) disimpan di `backend/.env` (ter-ignore di `.gitignore`) dengan template [`backend/.env.example`](./backend/.env.example).
+2. **Perancangan Model Prisma (`backend/prisma/schema.prisma`)**:
+   - Model utama **`Conversation`** dengan relasi one-to-many ke model **`Message`** (`onDelete: Cascade`), serta enum **`AssistantMode`** (`General`, `Coding`, `Akademik`, `Penulisan`, `Brainstorming`) dan **`MessageRole`** (`user`, `assistant`).
+   - Field `Conversation`: `id`, `title` (`@unique`), `mode`, `isPinned`, `messageCount`, `createdAt`, `updatedAt`, dan relasi `messages`.
+   - Field `Message`: `id`, `role`, `content`, `createdAt`, `conversationId`.
+   - Indeks komposit ditambahkan pada `Conversation(isPinned, updatedAt)`, `Conversation(mode)`, dan `Message(conversationId, createdAt)` untuk mempercepat pengurutan dan filter.
+3. **Migrasi Awal & Seed Data**:
+   - Migrasi `20261208012623_init` dijalankan melalui `npx prisma migrate dev --name init` dan membentuk tabel `Conversation`, `Message`, serta `_prisma_migrations` di PostgreSQL.
+   - Data awal dapat diisi secara idempoten melalui `npm run prisma:seed` (`backend/prisma/seed.ts`).
+4. **`PrismaService` & Refactor `ConversationsService` Tanpa Mengubah `ConversationsController`**:
+   - `PrismaService` (`backend/src/prisma/prisma.service.ts`) mewarisi `PrismaClient` serta mengimplementasikan `OnModuleInit` (`$connect()`) dan `OnModuleDestroy` (`$disconnect()`), diekspor secara global melalui `PrismaModule`.
+   - `ConversationsService` menyuntikkan `PrismaService` dan menggantikan seluruh penyimpanan array in-memory Pekan 9 dengan query Prisma (`create`, `findMany`, `findUnique`, `findFirst`, `update`, `delete`), tetap mempertahankan validasi judul unik case-insensitive (`409 Conflict`), `404 NotFound`, dan `400 BadRequest`.
+   - Kode `backend/src/conversations/conversations.controller.ts` **tidak diubah sama sekali**.
+5. **Persistensi CRUD Permanen**:
+   - Seluruh operasi `POST`, `GET`, `PATCH`, dan `DELETE` pada `/conversations` tersimpan di PostgreSQL dan telah diverifikasi tetap ada setelah proses server NestJS dihentikan dan dijalankan ulang.
+6. **Endpoint Query Lanjutan (Opsional Nilai Tambah)**:
+   - Disediakan melalui `ConversationsAnalyticsController` (terpisah agar `ConversationsController` tetap utuh):
+     - `GET /conversations/stats`: Menggunakan Prisma `count` dan `groupBy` untuk menghitung total percakapan, jumlah percakapan yang di-pin, total pesan, serta distribusi per `AssistantMode`.
+     - `GET /conversations/search?mode=...&pinned=...&q=...`: Menggunakan Prisma `where` untuk memfilter percakapan berdasarkan `mode`, status `isPinned`, dan pencarian judul case-insensitive (`contains`).
+
+## Cara Menjalankan (Setup PostgreSQL + Prisma + Aplikasi)
+
+### 1. Konfigurasi Environment, Docker PostgreSQL & Migrasi Database
+Salin template environment dan isi `POSTGRES_PASSWORD` serta `DATABASE_URL` pada `backend/.env`:
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+Jalankan container PostgreSQL dari direktori root proyek:
+
+```bash
+docker compose up -d
+```
+
+Kemudian jalankan instalasi dependency backend, migrasi Prisma, dan seed data awal:
+
+```bash
+cd backend
+npm install
+npx prisma migrate dev
+npm run prisma:seed
+```
+
+### 2. Menjalankan Server Backend & Frontend
+
+- **Backend (`http://localhost:3000`)**:
+  ```bash
+  cd backend
+  npm run start:dev
+  ```
+- **Frontend (`http://localhost:5173`)**:
+  ```bash
+  cd frontend
+  npm run dev
+  ```
+
+### 3. Pengujian Endpoint
+Buka [`backend/requests.http`](./backend/requests.http) di VS Code (dengan ekstensi REST Client) untuk menguji seluruh endpoint CRUD, validasi error (`400`, `404`, `409`), serta endpoint query lanjutan (`/conversations/stats` dan `/conversations/search`).
 
 ## Pemenuhan Spesifikasi Tugas Bab 9
 
@@ -56,19 +132,7 @@ nopalai/
 7. **Pengujian REST Client**: Seluruh skenario pengujian endpoint tersedia pada file [`backend/requests.http`](./backend/requests.http).
 8. **Integrasi Frontend-Backend**: Frontend React terhubung ke `http://localhost:3000/conversations` untuk memuat daftar percakapan (`GET`), membuat percakapan baru (`POST`), mengirim pesan / mengubah judul / mengubah mode asisten / pin (`PATCH`), dan menghapus percakapan (`DELETE`).
 
-## Cara Menjalankan
-
-Dari direktori root `D:\fullstack\nopalai`, jalankan kedua server (Backend + Frontend) sekaligus:
-
-```bash
-npm run dev
-```
-
-Atau jalankan secara terpisah:
-- **Backend (`http://localhost:3000`)**: `npm run dev:backend`
-- **Frontend (`http://localhost:5173`)**: `npm run dev:frontend`
-
-## Dokumentasi Screenshot Setiap Tahapan
+## Dokumentasi Screenshot Setiap Tahapan (Bab 9)
 
 Seluruh tangkapan layar disimpan di folder [`docs/screenshots/`](./docs/screenshots/) dan dilampirkan sesuai urutan tahapan pada spesifikasi Tugas Bab 9.
 

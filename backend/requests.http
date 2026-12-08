@@ -64,3 +64,19 @@ Content-Type: application/json
 ### 8. GET NotFoundException - ID percakapan tidak ditemukan (404 Not Found)
 GET {{baseUrl}}/conversations/conv-tidak-ada
 Accept: application/json
+
+### ============================================================================
+### QUERY LANJUTAN PRISMA (Tugas Bab 10 - PostgreSQL + Prisma ORM)
+### ============================================================================
+
+### 9. GET Statistik Percakapan (count & groupBy mode) (200 OK)
+GET {{baseUrl}}/conversations/stats
+Accept: application/json
+
+### 10. GET Filter Percakapan berdasarkan mode, pinned, dan kata kunci (where) (200 OK)
+GET {{baseUrl}}/conversations/search?mode=Coding&pinned=true&q=NestJS
+Accept: application/json
+
+### 11. GET Filter Error - Parameter mode tidak valid (400 Bad Request)
+GET {{baseUrl}}/conversations/search?mode=TidakValid
+Accept: application/json

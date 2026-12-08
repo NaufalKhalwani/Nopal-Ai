@@ -4,118 +4,109 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { UpdateConversationDto } from './dto/update-conversation.dto';
 import {
+  ASSISTANT_MODES,
   AssistantMode,
   Conversation,
-  ConversationMessage,
 } from './entities/conversation.entity';
+
+type ConversationWithMessages = Prisma.ConversationGetPayload<{
+  include: { messages: true };
+}>;
+
+export interface ConversationStats {
+  totalConversations: number;
+  pinnedConversations: number;
+  totalMessages: number;
+  byMode: Record<AssistantMode, { conversations: number; messages: number }>;
+}
+
+export interface ConversationSearchFilter {
+  mode?: AssistantMode;
+  isPinned?: boolean;
+  query?: string;
+}
 
 @Injectable()
 export class ConversationsService {
-  // shortcut: in-memory array resets on server restart, replace with database repository when persistence is added
-  private nextId = 3;
-  private nextMsgId = 100;
+  constructor(private readonly prisma: PrismaService) {}
 
-  private conversations: Conversation[] = [
-    {
-      id: 'conv-1',
-      title: 'Arsitektur REST API dengan NestJS MVC',
-      mode: 'Coding',
-      isPinned: true,
-      messageCount: 2,
-      messages: [
-        {
-          id: 'msg-1',
-          role: 'user',
-          content: 'Bagaimana pembagian tanggung jawab Controller, Service, dan DTO di NestJS?',
-          createdAt: '2026-11-23T08:00:00.000Z',
-        },
-        {
-          id: 'msg-2',
-          role: 'assistant',
-          content:
-            'Pada arsitektur MVC di NestJS:\n\n1. Controller: Menerima HTTP request (GET, POST, PATCH, DELETE), mengambil parameter/body, dan mendelegasikan proses ke Service.\n2. DTO + ValidationPipe: Memvalidasi struktur dan tipe data input sebelum masuk ke logika bisnis.\n3. Service: Menyimpan logika bisnis, manipulasi data, serta melempar HTTP exception (seperti NotFoundException atau ConflictException) bila terjadi kesalahan.',
-          createdAt: '2026-11-23T08:00:01.000Z',
-        },
-      ],
-      createdAt: '2026-11-23T08:00:00.000Z',
-      updatedAt: '2026-11-23T08:00:01.000Z',
-    },
-    {
-      id: 'conv-2',
-      title: 'Strategi Menyusun Laporan & Dokumentasi Proyek',
-      mode: 'Penulisan',
-      isPinned: false,
-      messageCount: 2,
-      messages: [
-        {
-          id: 'msg-3',
-          role: 'user',
-          content: 'Apa saja bagian penting dalam README proyek fullstack agar mudah dipahami?',
-          createdAt: '2026-11-23T09:15:00.000Z',
-        },
-        {
-          id: 'msg-4',
-          role: 'assistant',
-          content:
-            'README proyek fullstack sebaiknya mencakup empat bagian inti:\n\n1. Ringkasan singkat fungsi aplikasi dan masalah yang diselesaikan.\n2. Arsitektur direktori (pemisahan folder backend dan frontend).\n3. Daftar endpoint REST API beserta contoh payload request/response.\n4. Langkah instalasi dan perintah menjalankan server pengembangan.',
-          createdAt: '2026-11-23T09:15:01.000Z',
-        },
-      ],
-      createdAt: '2026-11-23T09:15:00.000Z',
-      updatedAt: '2026-11-23T09:15:01.000Z',
-    },
-  ];
-
-  create(createConversationDto: CreateConversationDto): Conversation {
+  async create(
+    createConversationDto: CreateConversationDto,
+  ): Promise<Conversation> {
     const normalizedTitle = createConversationDto.title.trim();
-    this.ensureUniqueTitle(normalizedTitle);
+    await this.ensureUniqueTitle(normalizedTitle);
 
-    const now = createConversationDto.createdAt ?? new Date().toISOString();
+    const createdAt = createConversationDto.createdAt
+      ? new Date(createConversationDto.createdAt)
+      : new Date();
     const mode: AssistantMode =
       createConversationDto.mode ??
       this.detectMode(createConversationDto.prompt ?? normalizedTitle);
 
-    const messages: ConversationMessage[] = [];
-    if (createConversationDto.prompt) {
-      messages.push(...this.buildExchange(createConversationDto.prompt.trim(), mode));
-    }
+    const exchange = createConversationDto.prompt
+      ? this.buildExchange(createConversationDto.prompt.trim(), mode, createdAt)
+      : [];
 
-    const conversation: Conversation = {
-      id: `conv-${this.nextId++}`,
-      title: normalizedTitle,
-      mode,
-      isPinned: createConversationDto.isPinned ?? false,
-      messageCount: messages.length,
-      messages,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    this.conversations.unshift(conversation);
-    return conversation;
-  }
-
-  findAll(): Conversation[] {
-    return [...this.conversations].sort((a, b) => {
-      if (a.isPinned !== b.isPinned) {
-        return a.isPinned ? -1 : 1;
-      }
-      return b.updatedAt.localeCompare(a.updatedAt);
+    const record = await this.prisma.conversation.create({
+      data: {
+        title: normalizedTitle,
+        mode,
+        isPinned: createConversationDto.isPinned ?? false,
+        messageCount: exchange.length,
+        createdAt,
+        updatedAt:
+          exchange.length > 0 ? exchange[exchange.length - 1].createdAt : createdAt,
+        messages: exchange.length > 0 ? { create: exchange } : undefined,
+      },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
     });
+
+    return this.toConversation(record);
   }
 
-  findOne(id: string): Conversation {
-    const conversation = this.conversations.find((item) => item.id === id);
-    if (!conversation) {
+  async findAll(): Promise<Conversation[]> {
+    const records = await this.prisma.conversation.findMany({
+      orderBy: [{ isPinned: 'desc' }, { updatedAt: 'desc' }],
+      include: {
+        messages: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    return records.map((record) => this.toConversation(record));
+  }
+
+  async findOne(id: string): Promise<Conversation> {
+    const record = await this.prisma.conversation.findUnique({
+      where: { id },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    if (!record) {
       throw new NotFoundException(`Percakapan dengan ID "${id}" tidak ditemukan`);
     }
-    return conversation;
+
+    return this.toConversation(record);
   }
 
-  update(id: string, updateConversationDto: UpdateConversationDto): Conversation {
+  async update(
+    id: string,
+    updateConversationDto: UpdateConversationDto,
+  ): Promise<Conversation> {
     const hasFields =
       updateConversationDto.title !== undefined ||
       updateConversationDto.mode !== undefined ||
@@ -128,73 +119,192 @@ export class ConversationsService {
       );
     }
 
-    const conversation = this.findOne(id);
+    const existing = await this.findOne(id);
+    const data: Prisma.ConversationUpdateInput = {};
+
+    let nextMode: AssistantMode = existing.mode;
 
     if (updateConversationDto.title !== undefined) {
       const normalizedTitle = updateConversationDto.title.trim();
-      this.ensureUniqueTitle(normalizedTitle, id);
-      conversation.title = normalizedTitle;
+      await this.ensureUniqueTitle(normalizedTitle, id);
+      data.title = normalizedTitle;
     }
 
     if (updateConversationDto.mode !== undefined) {
-      conversation.mode = updateConversationDto.mode;
+      nextMode = updateConversationDto.mode;
+      data.mode = nextMode;
     }
 
     if (updateConversationDto.isPinned !== undefined) {
-      conversation.isPinned = updateConversationDto.isPinned;
+      data.isPinned = updateConversationDto.isPinned;
     }
 
     if (updateConversationDto.prompt !== undefined) {
       const prompt = updateConversationDto.prompt.trim();
+
       if (
-        conversation.messages.length === 0 &&
+        existing.messages.length === 0 &&
         updateConversationDto.title === undefined &&
-        conversation.title.toLowerCase().startsWith('percakapan baru')
+        existing.title.toLowerCase().startsWith('percakapan baru')
       ) {
-        const autoTitle = prompt.length > 38 ? `${prompt.slice(0, 38)}…` : prompt;
-        const isDuplicate = this.conversations.some(
-          (item) =>
-            item.id !== id && item.title.toLowerCase() === autoTitle.toLowerCase(),
-        );
-        if (!isDuplicate) {
-          conversation.title = autoTitle;
+        const autoTitle =
+          prompt.length > 38 ? `${prompt.slice(0, 38)}…` : prompt;
+        const duplicate = await this.prisma.conversation.findFirst({
+          where: {
+            id: { not: id },
+            title: { equals: autoTitle, mode: 'insensitive' },
+          },
+          select: { id: true },
+        });
+        if (!duplicate) {
+          data.title = autoTitle;
         }
       }
 
-      if (updateConversationDto.mode === undefined && conversation.mode === 'General') {
-        conversation.mode = this.detectMode(prompt);
+      if (
+        updateConversationDto.mode === undefined &&
+        nextMode === 'General'
+      ) {
+        nextMode = this.detectMode(prompt);
+        data.mode = nextMode;
       }
 
-      const exchange = this.buildExchange(prompt, conversation.mode);
-      conversation.messages = [...conversation.messages, ...exchange];
-      conversation.messageCount = conversation.messages.length;
+      const exchange = this.buildExchange(prompt, nextMode, new Date());
+      data.messages = { create: exchange };
+      data.messageCount = existing.messages.length + exchange.length;
     }
 
-    conversation.updatedAt = new Date().toISOString();
-    return conversation;
+    const updated = await this.prisma.conversation.update({
+      where: { id },
+      data,
+      include: {
+        messages: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    return this.toConversation(updated);
   }
 
-  remove(id: string): { deleted: boolean; id: string; title: string } {
-    const index = this.conversations.findIndex((item) => item.id === id);
-    if (index === -1) {
+  async remove(
+    id: string,
+  ): Promise<{ deleted: boolean; id: string; title: string }> {
+    const existing = await this.prisma.conversation.findUnique({
+      where: { id },
+      select: { id: true, title: true },
+    });
+
+    if (!existing) {
       throw new NotFoundException(`Percakapan dengan ID "${id}" tidak ditemukan`);
     }
 
-    const [removed] = this.conversations.splice(index, 1);
+    await this.prisma.conversation.delete({ where: { id } });
+
     return {
       deleted: true,
-      id: removed.id,
-      title: removed.title,
+      id: existing.id,
+      title: existing.title,
     };
   }
 
-  private ensureUniqueTitle(title: string, ignoreId?: string): void {
-    const duplicate = this.conversations.find(
-      (item) =>
-        item.id !== ignoreId && item.title.toLowerCase() === title.toLowerCase(),
-    );
+  async getStats(): Promise<ConversationStats> {
+    const [totalConversations, pinnedConversations, totalMessages, grouped] =
+      await Promise.all([
+        this.prisma.conversation.count(),
+        this.prisma.conversation.count({ where: { isPinned: true } }),
+        this.prisma.message.count(),
+        this.prisma.conversation.groupBy({
+          by: ['mode'],
+          _count: { _all: true },
+          _sum: { messageCount: true },
+        }),
+      ]);
+
+    const byMode = Object.fromEntries(
+      ASSISTANT_MODES.map((mode) => [mode, { conversations: 0, messages: 0 }]),
+    ) as Record<AssistantMode, { conversations: number; messages: number }>;
+
+    for (const row of grouped) {
+      byMode[row.mode] = {
+        conversations: row._count._all,
+        messages: row._sum.messageCount ?? 0,
+      };
+    }
+
+    return {
+      totalConversations,
+      pinnedConversations,
+      totalMessages,
+      byMode,
+    };
+  }
+
+  async search(filter: ConversationSearchFilter): Promise<Conversation[]> {
+    const where: Prisma.ConversationWhereInput = {};
+
+    if (filter.mode !== undefined) {
+      where.mode = filter.mode;
+    }
+
+    if (filter.isPinned !== undefined) {
+      where.isPinned = filter.isPinned;
+    }
+
+    if (filter.query) {
+      where.title = {
+        contains: filter.query,
+        mode: 'insensitive',
+      };
+    }
+
+    const records = await this.prisma.conversation.findMany({
+      where,
+      orderBy: [{ isPinned: 'desc' }, { updatedAt: 'desc' }],
+      include: {
+        messages: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    return records.map((record) => this.toConversation(record));
+  }
+
+  private toConversation(record: ConversationWithMessages): Conversation {
+    return {
+      id: record.id,
+      title: record.title,
+      mode: record.mode,
+      isPinned: record.isPinned,
+      messageCount: record.messageCount,
+      messages: record.messages.map((msg) => ({
+        id: msg.id,
+        role: msg.role,
+        content: msg.content,
+        createdAt: msg.createdAt.toISOString(),
+      })),
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
+  private async ensureUniqueTitle(
+    title: string,
+    ignoreId?: string,
+  ): Promise<void> {
+    const duplicate = await this.prisma.conversation.findFirst({
+      where: {
+        title: { equals: title, mode: 'insensitive' },
+        ...(ignoreId ? { id: { not: ignoreId } } : {}),
+      },
+      select: { id: true },
+    });
+
     if (duplicate) {
-      throw new ConflictException(`Percakapan dengan judul "${title}" sudah ada`);
+      throw new ConflictException(
+        `Percakapan dengan judul "${title}" sudah ada`,
+      );
     }
   }
 
@@ -243,24 +353,29 @@ export class ConversationsService {
   private buildExchange(
     prompt: string,
     mode: AssistantMode,
-  ): ConversationMessage[] {
-    const now = new Date().toISOString();
-    const userMessage: ConversationMessage = {
-      id: `msg-${this.nextMsgId++}`,
-      role: 'user',
-      content: prompt,
-      createdAt: now,
-    };
-    const assistantMessage: ConversationMessage = {
-      id: `msg-${this.nextMsgId++}`,
-      role: 'assistant',
-      content: this.generateAssistantReply(prompt, mode),
-      createdAt: new Date().toISOString(),
-    };
-    return [userMessage, assistantMessage];
+    baseTime: Date,
+  ): Array<{ role: 'user' | 'assistant'; content: string; createdAt: Date }> {
+    const userTime = new Date(baseTime.getTime());
+    const assistantTime = new Date(baseTime.getTime() + 1);
+
+    return [
+      {
+        role: 'user',
+        content: prompt,
+        createdAt: userTime,
+      },
+      {
+        role: 'assistant',
+        content: this.generateAssistantReply(prompt, mode),
+        createdAt: assistantTime,
+      },
+    ];
   }
 
-  private generateAssistantReply(question: string, mode: AssistantMode): string {
+  private generateAssistantReply(
+    question: string,
+    mode: AssistantMode,
+  ): string {
     if (mode === 'Coding') {
       return `[Mode: Coding] Berikut pendekatan teknis untuk "${question}":\n\n1. Identifikasi kontrak input, output, dan batas validasi data.\n2. Pisahkan lapisan transport (Controller/UI) dari logika bisnis (Service).\n3. Tangani skenario gagal dengan pesan error yang spesifik.\n4. Verifikasi perubahan menggunakan unit test atau REST Client sebelum rilis.`;
     }

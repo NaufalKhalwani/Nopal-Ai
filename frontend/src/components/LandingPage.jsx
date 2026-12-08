@@ -258,7 +258,7 @@ export default function LandingPage({
 
   return (
     <ClickSpark>
-      <div className="min-h-dvh bg-[var(--page-bg)] text-[var(--text-primary)]">
+      <div className="min-h-dvh overflow-x-clip bg-[var(--page-bg)] text-[var(--text-primary)]">
       <header className="sticky top-0 z-40 px-4 pt-3 sm:px-6">
         <div className="mx-auto max-w-5xl rounded-xl border border-[var(--border-color)] bg-[var(--card-bg)] shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           <div className="flex h-14 items-center justify-between px-4 sm:px-5">
@@ -369,7 +369,7 @@ export default function LandingPage({
 
         <div className="relative z-10 mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-22">
           <div className="grid items-center gap-12 lg:grid-cols-12 lg:gap-10">
-            <div className="lg:col-span-6">
+            <div className="min-w-0 lg:col-span-6">
               <p className="text-xs font-semibold uppercase tracking-[0.14em]">
                 <ShinyText>Asisten AI Harian Anda</ShinyText>
               </p>
@@ -427,7 +427,7 @@ export default function LandingPage({
               </div>
             </div>
 
-            <div className="lg:col-span-6">
+            <div className="min-w-0 lg:col-span-6">
               <HeroThinkingScene
                 isDark={isDark}
                 onTryPrompt={(prompt) => onStartWithPrompt(prompt, "General")}

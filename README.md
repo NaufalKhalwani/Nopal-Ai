@@ -110,6 +110,22 @@ npm run prisma:seed
 ### 3. Pengujian Endpoint
 Buka [`backend/requests.http`](./backend/requests.http) di VS Code (dengan ekstensi REST Client) untuk menguji seluruh endpoint CRUD, validasi error (`400`, `404`, `409`), serta endpoint query lanjutan (`/conversations/stats` dan `/conversations/search`).
 
+## Dokumentasi Tampilan Terbaru (Desktop & Mobile)
+
+Seluruh tangkapan layar terbaru disimpan di folder [`docs/screenshots/`](./docs/screenshots/).
+
+### Tampilan Desktop (`1440×900`)
+
+![Tampilan Desktop Nopal-AI](./docs/screenshots/15-bab10-landing-desktop.png)
+
+### Tampilan Mobile (`390×844`)
+
+![Tampilan Mobile Nopal-AI](./docs/screenshots/16-bab10-landing-mobile.png)
+
+### Tampilan Lengkap Halaman Utama Desktop
+
+![Tampilan Lengkap Halaman Utama Nopal-AI Desktop](./docs/screenshots/17-bab10-landing-full-desktop.png)
+
 ## Pemenuhan Spesifikasi Tugas Bab 9
 
 1. **Data Utama**: `Conversation` (`/conversations`), merepresentasikan sesi diskusi pengguna beserta mode asisten dan riwayat pesannya.

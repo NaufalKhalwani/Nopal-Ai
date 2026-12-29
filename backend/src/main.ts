@@ -5,7 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
 const envPath = resolve(__dirname, '..', '.env');
-if (!process.env.DATABASE_URL && existsSync(envPath)) {
+if (existsSync(envPath)) {
   process.loadEnvFile(envPath);
 }
 

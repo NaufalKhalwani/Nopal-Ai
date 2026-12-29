@@ -5,8 +5,10 @@ import WelcomeMessage from "./components/WelcomeMessage";
 import ChatMessage from "./components/ChatMessage";
 import ChatInput from "./components/ChatInput";
 import LandingPage from "./components/LandingPage";
+import AiDraftModal from "./components/AiDraftModal";
 
-const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:3000"}/conversations`;
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3000";
+const API_URL = `${API_BASE_URL}/conversations`;
 
 async function requestJson(url, options) {
   const response = await fetch(url, {
@@ -39,6 +41,13 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorBanner, setErrorBanner] = useState("");
   const [isBackendConnected, setIsBackendConnected] = useState(true);
+  const [isAiDraftOpen, setIsAiDraftOpen] = useState(false);
+  const [authToken, setAuthToken] = useState(
+    () => sessionStorage.getItem("nopal-ai-auth-token") || ""
+  );
+  const [authUsername, setAuthUsername] = useState(
+    () => sessionStorage.getItem("nopal-ai-auth-user") || ""
+  );
 
   const bottomRef = useRef(null);
 
@@ -248,6 +257,32 @@ export default function App() {
     }
   }
 
+  function handleLoginSuccess(token, username) {
+    sessionStorage.setItem("nopal-ai-auth-token", token);
+    sessionStorage.setItem("nopal-ai-auth-user", username);
+    setAuthToken(token);
+    setAuthUsername(username);
+  }
+
+  function handleLogout() {
+    sessionStorage.removeItem("nopal-ai-auth-token");
+    sessionStorage.removeItem("nopal-ai-auth-user");
+    setAuthToken("");
+    setAuthUsername("");
+  }
+
+  async function handleConfirmAiDraft(draft) {
+    setErrorBanner("");
+    const created = await requestJson(API_URL, {
+      method: "POST",
+      body: JSON.stringify(draft),
+    });
+    syncConversationInList(created);
+    setActiveConversationId(created.id);
+    setMobileSidebarOpen(false);
+    return created;
+  }
+
   if (view === "landing") {
     return (
       <LandingPage
@@ -268,8 +303,20 @@ export default function App() {
         onThemeChange={setTheme}
         onBackToLanding={() => setView("landing")}
         onToggleMobileSidebar={() => setMobileSidebarOpen((prev) => !prev)}
+        onOpenAiDraft={() => setIsAiDraftOpen(true)}
         conversationCount={conversations.length}
         isBackendConnected={isBackendConnected}
+      />
+
+      <AiDraftModal
+        isOpen={isAiDraftOpen}
+        apiBaseUrl={API_BASE_URL}
+        authToken={authToken}
+        authUsername={authUsername}
+        onLoginSuccess={handleLoginSuccess}
+        onLogout={handleLogout}
+        onConfirmSave={handleConfirmAiDraft}
+        onClose={() => setIsAiDraftOpen(false)}
       />
 
       {errorBanner && (

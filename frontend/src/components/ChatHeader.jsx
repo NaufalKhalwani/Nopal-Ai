@@ -3,6 +3,7 @@ export default function ChatHeader({
   onThemeChange,
   onBackToLanding,
   onToggleMobileSidebar,
+  onOpenAiDraft,
   conversationCount = 0,
   isBackendConnected = true,
 }) {
@@ -35,6 +36,16 @@ export default function ChatHeader({
       </div>
 
       <div className="flex items-center gap-2">
+        {onOpenAiDraft && (
+          <button
+            type="button"
+            onClick={onOpenAiDraft}
+            className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+          >
+            Buat Draf AI
+          </button>
+        )}
+
         {onBackToLanding && (
           <button
             type="button"

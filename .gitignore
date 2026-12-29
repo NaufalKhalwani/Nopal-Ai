@@ -25,6 +25,20 @@ lerna-debug.log*
 # Test & coverage
 coverage/
 
+# Cache & temporary files
+tmp-*
+*.tmp
+*.temp
+.eslintcache
+.cache/
+
+# Secrets & certificates
+*.pem
+*.key
+
+# Assignment prompt PDFs
+/Web - Tugas *.pdf
+
 # OS & Editor files
 .DS_Store
 Thumbs.db

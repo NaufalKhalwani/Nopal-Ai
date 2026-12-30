@@ -96,7 +96,7 @@ function renderInline(text, keyPrefix = "i", depth = 0) {
             href={linkMatch[2]}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-[var(--accent)] underline decoration-[var(--accent)]/50 underline-offset-2 hover:text-[var(--accent-hover)]"
+            className="font-medium text-[var(--accent)] underline decoration-blue-600/50 dark:decoration-blue-400/50 underline-offset-2 hover:text-[var(--accent-hover)]"
           >
             {renderInline(linkMatch[1], key, depth + 1)}
           </a>

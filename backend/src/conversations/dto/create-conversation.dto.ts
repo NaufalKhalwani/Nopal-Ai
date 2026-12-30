@@ -29,7 +29,7 @@ export class CreateConversationDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(2)
+  @MinLength(1)
   @MaxLength(4000)
   prompt?: string;
 

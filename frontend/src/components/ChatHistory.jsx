@@ -346,7 +346,7 @@ export default function ChatHistory({
                         <span
                           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
                             isActive
-                              ? "border-[var(--accent)]/40 bg-[var(--card-bg)] text-[var(--accent)]"
+                              ? "border-blue-600/40 dark:border-blue-500/40 bg-[var(--card-bg)] text-[var(--accent)]"
                               : "border-[var(--border-color)] bg-[var(--card-bg)] text-[var(--text-muted)]"
                           }`}
                         >

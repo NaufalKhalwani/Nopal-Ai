@@ -31,6 +31,28 @@ async function requestJson(url, options) {
   return data;
 }
 
+function buildUniqueTitle(rawText, existingConversations) {
+  const normalized = String(rawText ?? "").trim().replace(/\s+/g, " ");
+  let base = normalized.length > 38 ? `${normalized.slice(0, 38)}…` : normalized;
+  if (base.length < 3) {
+    base = `Percakapan: ${base}`;
+  }
+
+  const lowerExists = existingConversations.some(
+    (item) => (item.title || "").trim().toLowerCase() === base.toLowerCase()
+  );
+
+  if (!lowerExists) {
+    return base;
+  }
+
+  const suffix = ` (${Date.now().toString().slice(-4)})`;
+  const trimmedBase = base.length + suffix.length > 100
+    ? base.slice(0, 100 - suffix.length)
+    : base;
+  return `${trimmedBase}${suffix}`;
+}
+
 export default function App() {
   const [theme, setTheme] = useState(
     () => localStorage.getItem("nopal-ai-theme") || "dark"
@@ -165,35 +187,6 @@ export default function App() {
     URL.revokeObjectURL(url);
   }
 
-  async function handleNewChat(customTitle, customMode) {
-    if (isLoading) return;
-    setErrorBanner("");
-    setIsLoading(true);
-
-    const suffix = Date.now().toString().slice(-4);
-    const title = (customTitle || `Percakapan Baru #${suffix}`).trim();
-    const mode = customMode || selectedMode || "General";
-
-    try {
-      const created = await requestJson(API_URL, {
-        method: "POST",
-        body: JSON.stringify({
-          title,
-          mode,
-          isPinned: false,
-        }),
-      });
-
-      syncConversationInList(created);
-      setActiveConversationId(created.id);
-      setMobileSidebarOpen(false);
-    } catch (error) {
-      setErrorBanner(error.message);
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
   function handleSelectConversation(id) {
     setErrorBanner("");
     setActiveConversationId(id);
@@ -249,12 +242,11 @@ export default function App() {
 
     try {
       if (!activeConversation) {
-        const rawTitle =
-          content.length > 38 ? `${content.slice(0, 38)}…` : content;
+        const title = buildUniqueTitle(content, conversations);
         const created = await requestJson(API_URL, {
           method: "POST",
           body: JSON.stringify({
-            title: rawTitle,
+            title,
             mode: modeOverride || selectedMode,
             isPinned: false,
             prompt: content,
@@ -284,10 +276,11 @@ export default function App() {
     }
   }
 
-  async function handleStartFromLandingMode(mode) {
+  function handleStartFromLandingMode(mode) {
     setSelectedMode(mode);
+    setActiveConversationId(null);
+    setErrorBanner("");
     setView("workspace");
-    await handleNewChat(`Diskusi ${mode} #${Date.now().toString().slice(-3)}`, mode);
   }
 
   async function handleStartFromLandingPrompt(prompt, mode) {
@@ -302,12 +295,11 @@ export default function App() {
       createdAt: new Date().toISOString(),
     });
     try {
-      const suffix = Date.now().toString().slice(-3);
-      const baseTitle = prompt.length > 34 ? `${prompt.slice(0, 34)}…` : prompt;
+      const title = buildUniqueTitle(prompt, conversations);
       const created = await requestJson(API_URL, {
         method: "POST",
         body: JSON.stringify({
-          title: `${baseTitle} (${suffix})`,
+          title,
           mode,
           isPinned: false,
           prompt,

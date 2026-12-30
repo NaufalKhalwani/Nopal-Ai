@@ -51,6 +51,7 @@ const DEFAULT_AI_PROVIDER = 'groq';
 const DEFAULT_AI_BASE_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const DEFAULT_AI_MODEL = 'llama-3.3-70b-versatile';
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+const TRANSIENT_503_RETRY_DELAY_MS = 800;
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_HISTORY_CONTENT_LENGTH = 2_000;
 
@@ -225,31 +226,47 @@ export class AiService {
     }
 
     let response: Response;
-    try {
-      response = await fetch(params.baseUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${params.apiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (error: unknown) {
-      const isTimeout =
-        error instanceof Error &&
-        (error.name === 'TimeoutError' || error.name === 'AbortError');
-      if (isTimeout) {
-        this.logger.warn(`AI provider timeout after ${timeoutMs}ms`);
-        throw new GatewayTimeoutException(
-          'Permintaan ke layanan AI melebihi batas waktu. Silakan coba lagi.',
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        response = await fetch(params.baseUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${params.apiKey}`,
+          },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (error: unknown) {
+        const isTimeout =
+          error instanceof Error &&
+          (error.name === 'TimeoutError' || error.name === 'AbortError');
+        if (isTimeout) {
+          this.logger.warn(`AI provider timeout after ${timeoutMs}ms`);
+          throw new GatewayTimeoutException(
+            'Permintaan ke layanan AI melebihi batas waktu. Silakan coba lagi.',
+          );
+        }
+        this.logger.error('Failed to reach AI provider');
+        throw new BadGatewayException(
+          'Gagal menghubungi layanan AI eksternal. Periksa koneksi jaringan server.',
         );
       }
-      this.logger.error('Failed to reach AI provider');
-      throw new BadGatewayException(
-        'Gagal menghubungi layanan AI eksternal. Periksa koneksi jaringan server.',
-      );
+
+      if (response.status === 503 && attempt === 0) {
+        this.logger.warn(
+          `AI provider returned HTTP 503, retrying once in ${TRANSIENT_503_RETRY_DELAY_MS}ms`,
+        );
+        await new Promise((resolve) =>
+          setTimeout(resolve, TRANSIENT_503_RETRY_DELAY_MS),
+        );
+        continue;
+      }
+
+      break;
     }
+
+    response = response!;
 
     if (response.status === 401 || response.status === 403) {
       this.logger.warn(
@@ -263,6 +280,13 @@ export class AiService {
     if (response.status === 429) {
       throw new ServiceUnavailableException(
         'Kuota permintaan layanan AI sedang penuh (rate limit). Coba lagi beberapa saat.',
+      );
+    }
+
+    if (response.status === 503) {
+      this.logger.warn('AI provider remained unavailable with HTTP 503');
+      throw new ServiceUnavailableException(
+        'Layanan AI eksternal sedang sibuk (HTTP 503). Silakan coba kirim ulang beberapa detik lagi.',
       );
     }
 

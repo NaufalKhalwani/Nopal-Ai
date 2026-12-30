@@ -164,4 +164,51 @@ describe('AiService.generateChatReply', () => {
       }),
     ).rejects.toBeInstanceOf(BadGatewayException);
   });
+
+  it('retries once on transient HTTP 503 and returns reply when second attempt succeeds', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'overloaded' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: 'Berhasil pada percobaan kedua.' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    global.fetch = fetchMock as typeof fetch;
+
+    const reply = await service.generateChatReply({
+      prompt: 'halo',
+      mode: 'General',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(reply).toBe('Berhasil pada percobaan kedua.');
+  });
+
+  it('throws ServiceUnavailableException (503) when HTTP 503 persists after retry', async () => {
+    const fetchMock = jest.fn(
+      async () =>
+        new Response(JSON.stringify({ error: 'overloaded' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    global.fetch = fetchMock as typeof fetch;
+
+    await expect(
+      service.generateChatReply({
+        prompt: 'halo',
+        mode: 'General',
+      }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

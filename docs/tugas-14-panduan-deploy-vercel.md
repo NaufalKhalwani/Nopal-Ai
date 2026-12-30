@@ -35,12 +35,14 @@ git push origin main
 4. **Hubungkan Neon Postgres** terlebih dahulu (sebelum/saat deploy pertama agar `DATABASE_URL` tersedia ketika `prisma migrate deploy` dijalankan):
    - Buka tab **Storage** (atau **Integrations -> Browse Marketplace -> Neon**).
    - Buat database Neon baru (Free tier) dan sambungkan ke project `nopalai-backend`.
-   - Pastikan variabel `DATABASE_URL` otomatis terisi di **Settings -> Environment Variables**. Jika Neon menyediakan URL pooler (`-pooler`) dan direct, pakai URL yang mendukung koneksi serverless (`?sslmode=require`).
+   - Pastikan variabel `DATABASE_URL` (pooled, host `-pooler`) dan `DIRECT_URL` (direct, **tanpa** `-pooler`, `?sslmode=require`) terisi di **Settings -> Environment Variables** agar runtime serverless dan `prisma migrate deploy` berjalan lancar di Neon.
 5. Tambahkan **Environment Variables** berikut di project `nopalai-backend` (environment: **Production** dan **Preview**):
 
 | Key | Contoh / Nilai | Keterangan |
 |---|---|---|
 | `NODE_ENV` | `production` | Mengaktifkan mode CORS fail-closed |
+| `DATABASE_URL` | `postgresql://...@HOST-pooler.../DB?sslmode=require` | Koneksi pooled Neon untuk runtime serverless |
+| `DIRECT_URL` | `postgresql://...@HOST.../DB?sslmode=require` | Koneksi direct Neon (tanpa `-pooler`) untuk `prisma migrate deploy` |
 | `CORS_ORIGIN` | `https://nopalai-frontend.vercel.app` | Sementara boleh diisi placeholder; **wajib** diperbarui di Langkah 5 setelah URL frontend terbit |
 | `AUTH_USERNAME` | `(username pilihan Anda)` | Kredensial login fitur AI Draft |
 | `AUTH_PASSWORD` | `(password kuat, bukan password lokal lemah)` | Kredensial login fitur AI Draft |

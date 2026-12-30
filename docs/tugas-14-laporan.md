@@ -102,7 +102,12 @@ Sesudah: nilai dibaca lewat `resolveTokenTtlSeconds()` (`AUTH_TOKEN_TTL_SECONDS`
 
 ## 3. Database Production
 
-Untuk lingkungan production digunakan **Neon Managed PostgreSQL** yang terhubung langsung ke project backend Vercel (`DATABASE_URL` menggunakan TLS `?sslmode=require`). Skema Prisma pada `backend/prisma/schema.prisma` ditambahkan `binaryTargets = ["native", "rhel-openssl-3.0.x"]` agar query engine Prisma berjalan di Windows lokal maupun runtime Linux serverless Vercel. Endpoint `GET /health` ditambahkan pada `AppController`/`AppService` untuk memverifikasi konektivitas database menggunakan `SELECT 1`.
+Untuk lingkungan production digunakan **Neon Managed PostgreSQL** yang terhubung ke project backend Vercel. Pada `backend/prisma/schema.prisma`, dikonfigurasi pemisahan dua URL koneksi agar kompatibel dengan arsitektur *serverless pooling* Neon:
+
+- `DATABASE_URL` (host `-pooler`, TLS `?sslmode=require`): dipakai saat runtime serverless untuk efisiensi *connection pooling*.
+- `DIRECT_URL` (host direct tanpa `-pooler`, TLS `?sslmode=require`): dipakai khusus oleh Prisma CLI saat menjalankan `prisma migrate deploy` agar tidak bentrok dengan *transaction mode* PgBouncer.
+
+Selain itu, `binaryTargets = ["native", "rhel-openssl-3.0.x"]` ditambahkan agar query engine Prisma berjalan di Windows lokal maupun runtime Linux serverless Vercel, serta endpoint `GET /health` ditambahkan pada `AppController`/`AppService` untuk memverifikasi konektivitas database menggunakan `SELECT 1`.
 
 **Perbedaan Perlakuan Migrasi: Lokal vs Production**
 

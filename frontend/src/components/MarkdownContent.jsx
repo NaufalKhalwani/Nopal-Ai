@@ -38,19 +38,21 @@ function CodeBlock({ language, code }) {
   );
 }
 
-const INLINE_PATTERN =
-  /(`[^`]+`|\*\*\*[^*\n]+?\*\*\*|\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|\[[^\]\n]+\]\([^)\s]+\)|\*(?!\s)[^*\n]+?(?<!\s)\*)/g;
+const INLINE_PATTERN_SOURCE =
+  "(`[^`]+`|\\*\\*\\*[^*\\n]+?\\*\\*\\*|\\*\\*[^*\\n]+?\\*\\*|~~[^~\\n]+?~~|\\[[^\\]\\n]+\\]\\([^)\\s]+\\)|\\*(?!\\s)[^*\\n]+?(?<!\\s)\\*)";
 
-function renderInline(text, keyPrefix = "i") {
+function renderInline(text, keyPrefix = "i", depth = 0) {
   if (!text) return null;
+  if (depth > 4) return text;
   const parts = [];
   let lastIndex = 0;
   let tokenIndex = 0;
 
-  INLINE_PATTERN.lastIndex = 0;
-  let match = INLINE_PATTERN.exec(text);
+  const pattern = new RegExp(INLINE_PATTERN_SOURCE, "g");
+  let match = pattern.exec(text);
 
   while (match !== null) {
+    if (match.index < lastIndex) break;
     if (match.index > lastIndex) {
       parts.push(text.slice(lastIndex, match.index));
     }
@@ -70,19 +72,19 @@ function renderInline(text, keyPrefix = "i") {
     } else if (token.startsWith("***") && token.endsWith("***")) {
       parts.push(
         <strong key={key} className="font-semibold text-[var(--text-primary)]">
-          <em>{renderInline(token.slice(3, -3), key)}</em>
+          <em>{renderInline(token.slice(3, -3), key, depth + 1)}</em>
         </strong>
       );
     } else if (token.startsWith("**") && token.endsWith("**")) {
       parts.push(
         <strong key={key} className="font-semibold text-[var(--text-primary)]">
-          {renderInline(token.slice(2, -2), key)}
+          {renderInline(token.slice(2, -2), key, depth + 1)}
         </strong>
       );
     } else if (token.startsWith("~~") && token.endsWith("~~")) {
       parts.push(
         <del key={key} className="text-[var(--text-muted)] line-through">
-          {renderInline(token.slice(2, -2), key)}
+          {renderInline(token.slice(2, -2), key, depth + 1)}
         </del>
       );
     } else if (token.startsWith("[")) {
@@ -96,7 +98,7 @@ function renderInline(text, keyPrefix = "i") {
             rel="noopener noreferrer"
             className="font-medium text-[var(--accent)] underline decoration-[var(--accent)]/50 underline-offset-2 hover:text-[var(--accent-hover)]"
           >
-            {renderInline(linkMatch[1], key)}
+            {renderInline(linkMatch[1], key, depth + 1)}
           </a>
         );
       } else {
@@ -105,7 +107,7 @@ function renderInline(text, keyPrefix = "i") {
     } else if (token.startsWith("*") && token.endsWith("*")) {
       parts.push(
         <em key={key} className="italic">
-          {renderInline(token.slice(1, -1), key)}
+          {renderInline(token.slice(1, -1), key, depth + 1)}
         </em>
       );
     } else {
@@ -113,7 +115,8 @@ function renderInline(text, keyPrefix = "i") {
     }
 
     lastIndex = match.index + token.length;
-    match = INLINE_PATTERN.exec(text);
+    if (token.length === 0) break;
+    match = pattern.exec(text);
   }
 
   if (lastIndex < text.length) {
@@ -150,7 +153,7 @@ function parseBlocks(markdown) {
       continue;
     }
 
-    const fenceMatch = trimmed.match(/^```([\w+-]*)\s*$/);
+    const fenceMatch = trimmed.match(/^```([\w+-]*)/);
     if (fenceMatch) {
       const language = fenceMatch[1] || "";
       const codeLines = [];

@@ -18,7 +18,19 @@ export interface AuthTokenResponse {
   username: string;
 }
 
-const TOKEN_TTL_SECONDS = 8 * 60 * 60;
+const DEFAULT_TOKEN_TTL_SECONDS = 8 * 60 * 60;
+
+function resolveTokenTtlSeconds(): number {
+  const raw = process.env.AUTH_TOKEN_TTL_SECONDS?.trim();
+  if (!raw) {
+    return DEFAULT_TOKEN_TTL_SECONDS;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    return DEFAULT_TOKEN_TTL_SECONDS;
+  }
+  return parsed;
+}
 
 @Injectable()
 export class AuthService {
@@ -29,7 +41,7 @@ export class AuthService {
 
     if (!expectedUser || !expectedPass || !secret) {
       throw new ServiceUnavailableException(
-        'Konfigurasi autentikasi server belum lengkap. Periksa AUTH_USERNAME, AUTH_PASSWORD, dan AUTH_TOKEN_SECRET di .env backend.',
+        'Konfigurasi autentikasi server belum lengkap. Periksa AUTH_USERNAME, AUTH_PASSWORD, dan AUTH_TOKEN_SECRET di environment variable backend.',
       );
     }
 
@@ -87,11 +99,12 @@ export class AuthService {
   }
 
   private issueToken(username: string, secret: string): AuthTokenResponse {
+    const ttlSeconds = resolveTokenTtlSeconds();
     const now = Math.floor(Date.now() / 1000);
     const payload: AuthTokenPayload = {
       sub: username,
       iat: now,
-      exp: now + TOKEN_TTL_SECONDS,
+      exp: now + ttlSeconds,
     };
 
     const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString(
@@ -102,7 +115,7 @@ export class AuthService {
     return {
       accessToken: `${encodedPayload}.${signature}`,
       tokenType: 'Bearer',
-      expiresInSeconds: TOKEN_TTL_SECONDS,
+      expiresInSeconds: ttlSeconds,
       username,
     };
   }

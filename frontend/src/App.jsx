@@ -7,8 +7,11 @@ import ChatInput from "./components/ChatInput";
 import LandingPage from "./components/LandingPage";
 import AiDraftModal from "./components/AiDraftModal";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3000";
-const API_URL = `${API_BASE_URL}/conversations`;
+const rawApiBaseUrl =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? "http://localhost:3000" : "");
+const API_BASE_URL = rawApiBaseUrl.trim().replace(/\/+$/, "");
+const API_URL = API_BASE_URL ? `${API_BASE_URL}/conversations` : "";
 
 async function requestJson(url, options) {
   const response = await fetch(url, {
@@ -39,6 +42,7 @@ export default function App() {
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [selectedMode, setSelectedMode] = useState("General");
   const [isLoading, setIsLoading] = useState(false);
+  const [pendingUserMessage, setPendingUserMessage] = useState(null);
   const [errorBanner, setErrorBanner] = useState("");
   const [isBackendConnected, setIsBackendConnected] = useState(true);
   const [isAiDraftOpen, setIsAiDraftOpen] = useState(false);
@@ -55,7 +59,10 @@ export default function App() {
     (conversation) => conversation.id === activeConversationId
   );
 
-  const messages = activeConversation?.messages;
+  const messages = activeConversation?.messages ?? [];
+  const displayedMessages = pendingUserMessage
+    ? [...messages, pendingUserMessage]
+    : messages;
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -68,21 +75,26 @@ export default function App() {
       behavior: "smooth",
       block: "end",
     });
-  }, [messages, isLoading]);
+  }, [activeConversation?.messages, pendingUserMessage, isLoading]);
 
   useEffect(() => {
     let cancelled = false;
 
     async function fetchInitialConversations() {
+      if (!API_URL) {
+        setIsBackendConnected(false);
+        setErrorBanner(
+          "Konfigurasi VITE_API_URL belum diatur untuk lingkungan production."
+        );
+        return;
+      }
+
       try {
         setErrorBanner("");
         const data = await requestJson(API_URL);
         if (cancelled) return;
         setConversations(data);
         setIsBackendConnected(true);
-        if (data.length > 0) {
-          setActiveConversationId((current) => current ?? data[0].id);
-        }
       } catch (error) {
         if (cancelled) return;
         setIsBackendConnected(false);
@@ -111,6 +123,46 @@ export default function App() {
         return (b.updatedAt || "").localeCompare(a.updatedAt || "");
       });
     });
+  }
+
+  function handleStartFreshChat() {
+    setErrorBanner("");
+    setActiveConversationId(null);
+    setMobileSidebarOpen(false);
+  }
+
+  function handleActiveModeChange(nextMode) {
+    setSelectedMode(nextMode);
+    if (activeConversation) {
+      handleUpdateConversation(activeConversation.id, { mode: nextMode });
+    }
+  }
+
+  function handleExportConversation() {
+    if (!activeConversation || messages.length === 0) return;
+    const header = `# ${activeConversation.title}\n\n- Mode: ${activeConversation.mode}\n- Diekspor: ${new Date().toLocaleString("id-ID")}\n\n---\n\n`;
+    const transcript = messages
+      .map(
+        (msg) =>
+          `### ${msg.role === "user" ? "Anda" : "Nopal-AI"}\n\n${msg.content}`
+      )
+      .join("\n\n---\n\n");
+    const blob = new Blob([header + transcript], {
+      type: "text/markdown;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const slug = activeConversation.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 48);
+    link.href = url;
+    link.download = `${slug || "nopal-ai-chat"}.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   }
 
   async function handleNewChat(customTitle, customMode) {
@@ -188,6 +240,12 @@ export default function App() {
 
     setErrorBanner("");
     setIsLoading(true);
+    setPendingUserMessage({
+      id: "pending-user",
+      role: "user",
+      content,
+      createdAt: new Date().toISOString(),
+    });
 
     try {
       if (!activeConversation) {
@@ -221,6 +279,7 @@ export default function App() {
     } catch (error) {
       setErrorBanner(error.message);
     } finally {
+      setPendingUserMessage(null);
       setIsLoading(false);
     }
   }
@@ -236,6 +295,12 @@ export default function App() {
     setView("workspace");
     setErrorBanner("");
     setIsLoading(true);
+    setPendingUserMessage({
+      id: "pending-user",
+      role: "user",
+      content: prompt,
+      createdAt: new Date().toISOString(),
+    });
     try {
       const suffix = Date.now().toString().slice(-3);
       const baseTitle = prompt.length > 34 ? `${prompt.slice(0, 34)}…` : prompt;
@@ -253,6 +318,7 @@ export default function App() {
     } catch (error) {
       setErrorBanner(error.message);
     } finally {
+      setPendingUserMessage(null);
       setIsLoading(false);
     }
   }
@@ -296,158 +362,145 @@ export default function App() {
     );
   }
 
+  const activeMode = activeConversation?.mode || selectedMode;
+
   return (
-    <div className="app-shell flex h-dvh min-h-[560px] flex-col overflow-hidden bg-[var(--page-bg)] text-[var(--text-primary)]">
-      <ChatHeader
-        theme={theme}
-        onThemeChange={setTheme}
-        onBackToLanding={() => setView("landing")}
-        onToggleMobileSidebar={() => setMobileSidebarOpen((prev) => !prev)}
-        onOpenAiDraft={() => setIsAiDraftOpen(true)}
-        conversationCount={conversations.length}
-        isBackendConnected={isBackendConnected}
-      />
+    <div className="app-shell flex h-dvh min-h-[560px] overflow-hidden bg-[var(--page-bg)] text-[var(--text-primary)]">
+      <div className="hidden min-h-0 shrink-0 md:flex">
+        <ChatHistory
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          onNewChat={handleStartFreshChat}
+          onSelectConversation={handleSelectConversation}
+          onUpdateConversation={handleUpdateConversation}
+          onDeleteConversation={handleDeleteConversation}
+          onOpenAiDraft={() => setIsAiDraftOpen(true)}
+          onBackToLanding={() => setView("landing")}
+          isBackendConnected={isBackendConnected}
+          authUsername={authUsername}
+        />
+      </div>
 
-      <AiDraftModal
-        isOpen={isAiDraftOpen}
-        apiBaseUrl={API_BASE_URL}
-        authToken={authToken}
-        authUsername={authUsername}
-        onLoginSuccess={handleLoginSuccess}
-        onLogout={handleLogout}
-        onConfirmSave={handleConfirmAiDraft}
-        onClose={() => setIsAiDraftOpen(false)}
-      />
-
-      {errorBanner && (
-        <div className="flex items-center justify-between border-b border-[var(--border-color)] bg-[var(--surface-bg)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] sm:px-6">
-          <span>Peringatan: {errorBanner}</span>
-          <button
-            type="button"
-            onClick={() => setErrorBanner("")}
-            className="ml-4 rounded px-2 py-0.5 font-bold hover:bg-[var(--hover-bg)]"
-          >
-            ✕
-          </button>
+      {mobileSidebarOpen && (
+        <div className="fixed inset-0 z-40 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+          <div className="relative z-50 flex h-full">
+            <ChatHistory
+              conversations={conversations}
+              activeConversationId={activeConversationId}
+              onNewChat={handleStartFreshChat}
+              onSelectConversation={handleSelectConversation}
+              onUpdateConversation={handleUpdateConversation}
+              onDeleteConversation={handleDeleteConversation}
+              onOpenAiDraft={() => {
+                setMobileSidebarOpen(false);
+                setIsAiDraftOpen(true);
+              }}
+              onBackToLanding={() => {
+                setMobileSidebarOpen(false);
+                setView("landing");
+              }}
+              onCloseMobile={() => setMobileSidebarOpen(false)}
+              isBackendConnected={isBackendConnected}
+              authUsername={authUsername}
+            />
+          </div>
         </div>
       )}
 
-      <div className="relative flex min-h-0 flex-1">
-        <div className="hidden min-h-0 shrink-0 md:flex">
-          <ChatHistory
-            conversations={conversations}
-            activeConversationId={activeConversationId}
-            selectedMode={selectedMode}
-            onModeChange={setSelectedMode}
-            onNewChat={handleNewChat}
-            onSelectConversation={handleSelectConversation}
-            onUpdateConversation={handleUpdateConversation}
-            onDeleteConversation={handleDeleteConversation}
-          />
-        </div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <ChatHeader
+          theme={theme}
+          onThemeChange={setTheme}
+          onBackToLanding={() => setView("landing")}
+          onToggleMobileSidebar={() => setMobileSidebarOpen((prev) => !prev)}
+          onOpenAiDraft={() => setIsAiDraftOpen(true)}
+          activeConversation={activeConversation}
+          activeMode={activeMode}
+          onModeChange={handleActiveModeChange}
+          onTogglePin={() => {
+            if (activeConversation) {
+              handleUpdateConversation(activeConversation.id, {
+                isPinned: !activeConversation.isPinned,
+              });
+            }
+          }}
+          onExport={handleExportConversation}
+          canExport={Boolean(activeConversation && messages.length > 0)}
+        />
 
-        {mobileSidebarOpen && (
-          <div className="fixed inset-0 z-40 flex md:hidden">
-            <div
-              className="fixed inset-0 bg-black/50"
-              onClick={() => setMobileSidebarOpen(false)}
-            />
-            <div className="relative z-50 flex h-full">
-              <ChatHistory
-                conversations={conversations}
-                activeConversationId={activeConversationId}
-                selectedMode={selectedMode}
-                onModeChange={setSelectedMode}
-                onNewChat={handleNewChat}
-                onSelectConversation={handleSelectConversation}
-                onUpdateConversation={handleUpdateConversation}
-                onDeleteConversation={handleDeleteConversation}
-              />
-            </div>
+        <AiDraftModal
+          isOpen={isAiDraftOpen}
+          apiBaseUrl={API_BASE_URL}
+          authToken={authToken}
+          authUsername={authUsername}
+          onLoginSuccess={handleLoginSuccess}
+          onLogout={handleLogout}
+          onConfirmSave={handleConfirmAiDraft}
+          onClose={() => setIsAiDraftOpen(false)}
+        />
+
+        {errorBanner && (
+          <div className="flex items-center justify-between border-b border-[var(--border-color)] bg-[var(--surface-bg)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] sm:px-6">
+            <span>Peringatan: {errorBanner}</span>
+            <button
+              type="button"
+              onClick={() => setErrorBanner("")}
+              className="ml-4 rounded-md px-2 py-0.5 font-bold hover:bg-[var(--hover-bg)]"
+            >
+              ×
+            </button>
           </div>
         )}
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {activeConversation && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-color)] bg-[var(--surface-bg)] px-4 py-2 text-xs sm:px-8">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="truncate font-semibold text-[var(--text-primary)]">
-                  {activeConversation.title}
-                </span>
-                <span className="rounded border border-[var(--border-color)] bg-[var(--card-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                  {activeConversation.mode}
-                </span>
-                {activeConversation.isPinned && (
-                  <span className="rounded border border-[var(--border-color)] bg-[var(--card-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                    ★ Disematkan
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <select
-                  aria-label="Ubah mode asisten percakapan aktif"
-                  value={activeConversation.mode || "General"}
-                  onChange={(e) =>
-                    handleUpdateConversation(activeConversation.id, {
-                      mode: e.target.value,
-                    })
-                  }
-                  className="rounded-md border border-[var(--border-color)] bg-[var(--card-bg)] px-2 py-1 text-xs text-[var(--text-primary)]"
-                >
-                  <option value="General">General</option>
-                  <option value="Coding">Coding</option>
-                  <option value="Akademik">Akademik</option>
-                  <option value="Penulisan">Penulisan</option>
-                  <option value="Brainstorming">Brainstorming</option>
-                </select>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleUpdateConversation(activeConversation.id, {
-                      isPinned: !activeConversation.isPinned,
-                    })
-                  }
-                  className="rounded-md border border-[var(--border-color)] bg-[var(--card-bg)] px-2.5 py-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                >
-                  {activeConversation.isPinned ? "Lepas Pin" : "★ Pin"}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {!messages || messages.length === 0 ? (
-            <WelcomeMessage onSelect={handleSend} />
+          {displayedMessages.length === 0 ? (
+            <WelcomeMessage
+              onSelect={handleSend}
+              onSend={handleSend}
+              activeMode={activeMode}
+              onModeChange={handleActiveModeChange}
+              onOpenAiDraft={() => setIsAiDraftOpen(true)}
+              disabled={isLoading}
+              authUsername={authUsername}
+            />
           ) : (
-            <div className="chat-scroll min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-              <div className="mx-auto max-w-[840px] space-y-5">
-                {messages.map((message) => (
-                  <ChatMessage key={message.id} message={message} />
-                ))}
+            <>
+              <div className="chat-scroll min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+                <div className="mx-auto max-w-[780px] space-y-5">
+                  {displayedMessages.map((message) => (
+                    <ChatMessage key={message.id} message={message} />
+                  ))}
 
-                {isLoading && (
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-xs font-bold text-white">
-                      AI
+                  {isLoading && (
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-bold text-white">
+                        AI
+                      </div>
+
+                      <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg)] px-4 py-2.5 text-xs text-[var(--text-secondary)]">
+                        Nopal-AI sedang berpikir...
+                      </div>
                     </div>
+                  )}
 
-                    <div className="rounded-lg border border-[var(--border-color)] bg-[var(--card-bg)] px-4 py-2.5 text-xs text-[var(--text-secondary)]">
-                      Memproses respons...
-                    </div>
-                  </div>
-                )}
-
-                <div ref={bottomRef} />
+                  <div ref={bottomRef} />
+                </div>
               </div>
-            </div>
-          )}
 
-          <ChatInput
-            onSend={handleSend}
-            disabled={isLoading}
-            activeMode={activeConversation?.mode || selectedMode}
-          />
+              <ChatInput
+                variant="docked"
+                onSend={handleSend}
+                disabled={isLoading}
+                activeMode={activeMode}
+                onModeChange={handleActiveModeChange}
+                onOpenAiDraft={() => setIsAiDraftOpen(true)}
+              />
+            </>
+          )}
         </main>
       </div>
     </div>

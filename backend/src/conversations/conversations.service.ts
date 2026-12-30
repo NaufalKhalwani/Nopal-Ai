@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { AiService, ChatHistoryMessage } from '../ai/ai.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { UpdateConversationDto } from './dto/update-conversation.dto';
@@ -33,7 +34,10 @@ export interface ConversationSearchFilter {
 
 @Injectable()
 export class ConversationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly aiService: AiService,
+  ) {}
 
   async create(
     createConversationDto: CreateConversationDto,
@@ -49,7 +53,12 @@ export class ConversationsService {
       this.detectMode(createConversationDto.prompt ?? normalizedTitle);
 
     const exchange = createConversationDto.prompt
-      ? this.buildExchange(createConversationDto.prompt.trim(), mode, createdAt)
+      ? await this.buildExchange(
+          createConversationDto.prompt.trim(),
+          mode,
+          createdAt,
+          [],
+        )
       : [];
 
     const record = await this.prisma.conversation.create({
@@ -169,7 +178,16 @@ export class ConversationsService {
         data.mode = nextMode;
       }
 
-      const exchange = this.buildExchange(prompt, nextMode, new Date());
+      const history: ChatHistoryMessage[] = existing.messages.map((msg) => ({
+        role: msg.role,
+        content: msg.content,
+      }));
+      const exchange = await this.buildExchange(
+        prompt,
+        nextMode,
+        new Date(),
+        history,
+      );
       data.messages = { create: exchange };
       data.messageCount = existing.messages.length + exchange.length;
     }
@@ -350,11 +368,19 @@ export class ConversationsService {
     return 'General';
   }
 
-  private buildExchange(
+  private async buildExchange(
     prompt: string,
     mode: AssistantMode,
     baseTime: Date,
-  ): Array<{ role: 'user' | 'assistant'; content: string; createdAt: Date }> {
+    history: ChatHistoryMessage[] = [],
+  ): Promise<
+    Array<{ role: 'user' | 'assistant'; content: string; createdAt: Date }>
+  > {
+    const assistantContent = await this.aiService.generateChatReply({
+      prompt,
+      mode,
+      history,
+    });
     const userTime = new Date(baseTime.getTime());
     const assistantTime = new Date(baseTime.getTime() + 1);
 
@@ -366,32 +392,9 @@ export class ConversationsService {
       },
       {
         role: 'assistant',
-        content: this.generateAssistantReply(prompt, mode),
+        content: assistantContent,
         createdAt: assistantTime,
       },
     ];
-  }
-
-  private generateAssistantReply(
-    question: string,
-    mode: AssistantMode,
-  ): string {
-    if (mode === 'Coding') {
-      return `[Mode: Coding] Berikut pendekatan teknis untuk "${question}":\n\n1. Identifikasi kontrak input, output, dan batas validasi data.\n2. Pisahkan lapisan transport (Controller/UI) dari logika bisnis (Service).\n3. Tangani skenario gagal dengan pesan error yang spesifik.\n4. Verifikasi perubahan menggunakan unit test atau REST Client sebelum rilis.`;
-    }
-
-    if (mode === 'Akademik') {
-      return `[Mode: Akademik] Ringkasan terstruktur untuk "${question}":\n\n1. Definisi Inti: Pahami prinsip dasar dan tujuan utama dari konsep tersebut.\n2. Cara Kerja: Urutkan alur proses dari input hingga hasil akhir.\n3. Contoh Penerapan: Hubungkan teori dengan studi kasus nyata pada proyek.\n4. Evaluasi: Uji pemahaman dengan menjawab pertanyaan mengapa pendekatan ini dipilih dibanding alternatifnya.`;
-    }
-
-    if (mode === 'Penulisan') {
-      return `[Mode: Penulisan] Kerangka penulisan untuk "${question}":\n\n1. Pembuka: Langsung nyatakan masalah utama dan tujuan dokumen di paragraf pertama.\n2. Isi Utama: Susun poin per bagian menggunakan subjudul yang spesifik dan kalimat aktif.\n3. Bukti & Contoh: Sertakan data, cuplikan kode, atau langkah konkret.\n4. Penutup: Akhiri dengan kesimpulan praktis atau langkah tindak lanjut.`;
-    }
-
-    if (mode === 'Brainstorming') {
-      return `[Mode: Brainstorming] Eksplorasi ide dan langkah eksekusi untuk "${question}":\n\n1. Masalah Utama: Rumuskan satu masalah paling mendesak yang ingin diselesaikan pengguna.\n2. Solusi Inti (MVP): Pilih fitur terkecil yang langsung memberi nilai tanpa kompleksitas berlebih.\n3. Diferensiasi: Tentukan satu keunggulan dibanding solusi yang sudah ada.\n4. Langkah Pertama: Buat prototipe yang bisa diuji dalam 1-2 hari.`;
-    }
-
-    return `[Mode: General] Pembahasan untuk "${question}":\n\n1. Petakan konteks dan sasaran akhir yang ingin dicapai.\n2. Pecah pekerjaan menjadi langkah-langkah kecil yang terukur.\n3. Pilih mode spesifik (Coding, Akademik, Penulisan, atau Brainstorming) di panel percakapan jika ingin panduan yang lebih terfokus.`;
   }
 }

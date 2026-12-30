@@ -12,7 +12,7 @@ export default function AiDraftModal({
   onConfirmSave,
   onClose,
 }) {
-  const [username, setUsername] = useState("naufal");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -30,6 +30,12 @@ export default function AiDraftModal({
   async function handleLogin(event) {
     event.preventDefault();
     setAuthError("");
+    if (!apiBaseUrl) {
+      setAuthError(
+        "Konfigurasi VITE_API_URL belum diatur untuk lingkungan production."
+      );
+      return;
+    }
     setIsLoggingIn(true);
 
     try {
@@ -57,6 +63,12 @@ export default function AiDraftModal({
   async function handleGenerateDraft(event) {
     event.preventDefault();
     setAiError("");
+    if (!apiBaseUrl) {
+      setAiError(
+        "Konfigurasi VITE_API_URL belum diatur untuk lingkungan production."
+      );
+      return;
+    }
     setIsGenerating(true);
 
     try {
@@ -193,6 +205,7 @@ export default function AiDraftModal({
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
+                    placeholder="Masukkan username"
                     required
                     className="w-full rounded-md border border-[var(--input-border)] bg-[var(--input-bg)] px-3 py-1.5 text-xs text-[var(--text-primary)] outline-none"
                   />
@@ -206,7 +219,7 @@ export default function AiDraftModal({
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Masukkan password dari .env backend"
+                    placeholder="Masukkan password"
                     required
                     className="w-full rounded-md border border-[var(--input-border)] bg-[var(--input-bg)] px-3 py-1.5 text-xs text-[var(--text-primary)] outline-none"
                   />

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import MarkdownContent from "./MarkdownContent";
 
 export default function ChatMessage({ message }) {
   const isUser = message.role === "user";
@@ -28,14 +29,14 @@ export default function ChatMessage({ message }) {
       }`}
     >
       {!isUser && (
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-xs font-bold text-white">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-bold text-white">
           AI
         </div>
       )}
 
       <div
-        className={`flex max-w-[86%] flex-col ${
-          isUser ? "items-end" : "items-start"
+        className={`flex flex-col ${
+          isUser ? "max-w-[82%] items-end" : "min-w-0 max-w-[90%] items-start"
         }`}
       >
         <div className="mb-1 flex items-center gap-2 px-1 text-[11px] text-[var(--text-muted)]">
@@ -47,26 +48,26 @@ export default function ChatMessage({ message }) {
             <button
               type="button"
               onClick={handleCopy}
-              className="ml-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)] hover:bg-[var(--surface-bg)] hover:text-[var(--text-primary)]"
+              className="ml-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)] hover:bg-[var(--surface-bg)] hover:text-[var(--text-primary)]"
             >
               {copied ? "Tersalin" : "Salin"}
             </button>
           )}
         </div>
 
-        <div
-          className={`whitespace-pre-wrap break-words rounded-lg px-4 py-3 text-sm leading-7 ${
-            isUser
-              ? "bg-[var(--accent)] text-white"
-              : "border border-[var(--border-color)] bg-[var(--card-bg)] text-[var(--text-primary)]"
-          }`}
-        >
-          {message.content}
-        </div>
+        {isUser ? (
+          <div className="whitespace-pre-wrap break-words rounded-2xl bg-[var(--accent)] px-4 py-3 text-sm leading-7 text-white">
+            {message.content}
+          </div>
+        ) : (
+          <div className="w-full break-words rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg)] px-5 py-4">
+            <MarkdownContent content={message.content} />
+          </div>
+        )}
       </div>
 
       {isUser && (
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border-color)] bg-[var(--surface-bg)] text-xs font-semibold text-[var(--text-secondary)]">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--surface-bg)] text-[11px] font-semibold text-[var(--text-secondary)]">
           ME
         </div>
       )}

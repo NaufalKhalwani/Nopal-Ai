@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { buildCorsOptions } from './cors.config';
 
 const envPath = resolve(__dirname, '..', '.env');
 if (existsSync(envPath)) {
@@ -12,10 +13,7 @@ if (existsSync(envPath)) {
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  app.enableCors({
-    origin: true,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-  });
+  app.enableCors(buildCorsOptions(process.env.CORS_ORIGIN, process.env.NODE_ENV));
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -25,7 +23,7 @@ async function bootstrap() {
     }),
   );
 
-  const port = process.env.PORT ?? 3000;
+  const port = Number(process.env.PORT) || 3000;
   await app.listen(port);
 }
 bootstrap();
